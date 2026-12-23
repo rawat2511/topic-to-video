@@ -22,6 +22,7 @@ aside{position:sticky;top:36px}
 .count{display:flex;align-items:center;justify-content:space-between}.count button{width:46px;min-height:46px;padding:0;border-radius:50%;font-size:22px;font-weight:400;line-height:1}
 .count input{width:130px;min-height:0;padding:0;border:0;background:none;text-align:center;appearance:textfield;font-size:68px;line-height:1;font-weight:420;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
 .count input::-webkit-inner-spin-button,.count input::-webkit-outer-spin-button{appearance:none;margin:0}
+.mv{margin-top:14px;padding-bottom:16px;display:grid;gap:10px}.mv>div{display:flex;gap:10px;align-items:end}.mv label{flex:1;min-width:0;font-size:15px;color:var(--soft)}.mv input{margin-top:6px;width:100%}
 .mid{text-align:center;color:var(--soft);margin-top:4px}.gap{text-align:center;color:var(--soft);font-size:14.5px;margin-top:2px;min-height:1.55em}
 .times{display:grid;grid-template-columns:1.35fr 1fr;gap:12px;margin:20px 0 10px}.times label{font-size:14.5px;color:var(--soft)}.times input{margin-top:5px;color:var(--ink);font-size:16px}
 .sw{display:flex;align-items:center;justify-content:space-between;gap:14px;cursor:pointer;min-height:56px;border-top:1px solid var(--line);font-weight:530}
@@ -73,6 +74,7 @@ dialog{border:0;padding:0;margin:0 0 0 auto;width:min(860px,100vw);height:100dvh
 <div class="count"><button id="less" aria-label="One video less a day">−</button><input type="number" id="per" min="1" max="100" aria-label="Videos a day"><button id="more" aria-label="One video more a day">+</button></div>
 <p class="mid">videos a day</p><p class="gap" id="gap"></p>
 <div class="times"><label>First post<input type="time" id="firstPost"></label><label>Over (hours)<input type="number" id="windowHours" min="1" max="24"></label></div>
+<div class="mv" id="mv"><button id="mvNow">Start posting now</button><div><label>or start at<input type="time" id="mvAt"></label><button id="mvGo">Move</button></div></div>
 <label class="sw">Keep making videos<input type="checkbox" role="switch" id="make"></label>
 <label class="sw" data-post>Ask me before each post<input type="checkbox" role="switch" id="approve"></label>
 <label class="sw" data-post>Post to Instagram<input type="checkbox" role="switch" id="publish"></label>
@@ -86,7 +88,7 @@ let S=null,tab='upcoming',open=null,sig='',dsig='',localErr='',keyTyping=''
 const hm=t=>new Date(t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}),dayKey=t=>new Date(t).toDateString()
 const dayName=t=>{const d=new Date(t),n=new Date(),k=Math.round((new Date(d.getFullYear(),d.getMonth(),d.getDate())-new Date(n.getFullYear(),n.getMonth(),n.getDate()))/864e5);return k==0?'Today':k==1?'Tomorrow':k==-1?'Yesterday':d.toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'})}
 const LABEL={waiting:['Planned',''],making:['Being made','go'],ready:['Ready','go'],sending:['Sending','go'],scheduled:['Scheduled','ok'],posted:['Posted','ok'],failed:['Problem','bad'],check:['Needs you','bad'],skipped:['Skipped','']}
-const label=c=>S.channel?.filesOnly&&c.status=='posted'?['Used','ok']:c.status=='ready'&&S.settings.approve&&!S.channel?.filesOnly?(c.approved?['Approved','go']:['To approve','ask']):LABEL[c.status]
+const label=c=>c.status=='scheduled'&&c.at<Date.now()-5*6e4?['Going out','ok']:S.channel?.filesOnly&&c.status=='posted'?['Used','ok']:c.status=='ready'&&S.settings.approve&&!S.channel?.filesOnly?(c.approved?['Approved','go']:['To approve','ask']):LABEL[c.status]
 const nameOf=c=>c.no?`${c.no}. ${c.title}`:c.title,src=(c,i)=>`/v/${String(c.no).padStart(4,'0')}/video-thumb-${i||c.thumb}.jpg?v=${c.v}`
 const STEPS=[/Preparing/,/writing/,/Recording|fixing/,/looking/,/Rendering/],SAY=['Getting ready','Writing the script and scenes','Recording the voice','Checking the pictures','Rendering the video'],stepNo=c=>Math.max(0,STEPS.findIndex(r=>r.test(c.step||'')))
 const minsLeft=t=>t<6e4?'less than a minute left':`about ${Math.round(t/6e4)} min left`
@@ -142,13 +144,17 @@ function detail(){const c=all().find(x=>x.no===open);if(!c){$('dlg').close();ret
  if(left===old)bx.querySelector('.rt').replaceChildren(...R);else bx.replaceChildren(left,el('div',{className:'rt'},...R))}
 function draw(force){if(!S)return;const s=S.settings
  $('name').textContent=S.channel?.name||'Topic to Video';for(const e of document.querySelectorAll('[data-post]'))e.hidden=!!S.channel?.filesOnly;const top=S.maxPerDay||13;$('per').max=top;if(document.activeElement!==$('per'))$('per').value=s.perDay;$('less').disabled=s.perDay<=1;$('more').disabled=s.perDay>=top
- for(const k of['make','publish','approve'])$(k).checked=s[k];for(const k of['firstPost','windowHours'])if(document.activeElement!==$(k))$(k).value=s[k]
+ for(const k of['make','publish','approve'])$(k).checked=s[k];$('mv').hidden=!s.publish||!S.buffer.channel;if($('mvNow').textContent!='Moving…')$('mvNow').disabled=$('mvGo').disabled=false;for(const k of['firstPost','windowHours'])if(document.activeElement!==$(k))$(k).value=s[k]
  const m=S.gap;$('gap').textContent=m?`${s.perDay>S.postCap&&!S.channel?.filesOnly?`Instagram gets ${S.postCap} a day, the most Buffer allows. `:''}One every ${m<60?m+' min':m==60?'hour':m==120?'2 hours':m%60?Math.floor(m/60)+' h '+m%60+' min':m/60+' hours'}${s.windowHours>=24?', day and night':', until '+hm(S.lastAt)}`:'';$('sum').textContent=`${s.perDay} a day${s.make&&(s.publish||S.channel?.filesOnly)?'':s.make?', not posting':s.publish?', not making':', paused'}`
  const q=JSON.stringify([S.upcoming,S.posted,S.problems,S.skipped,S.buffer,S.health,S.notice,localErr,tab,s,S.making,S.makePausedUntil,S.updated,S.build,Math.floor(Date.now()/3e5)]);if(q!==sig||force){sig=q
   const ms=[];if(localErr&&!$('dlg').open)ms.push([localErr,()=>{localErr='';draw(true)}]);if(S.updated||!S.build)ms.push(['The studio was updated. Start it again (START.bat or ./start.sh) to use the new version. This page then refreshes by itself.',null]);if(S.notice)ms.push([S.notice,()=>post('dismiss')]);$('msgs').replaceChildren(...ms.map(([t,f])=>el('div',{className:'note',role:'status'},el('p',{textContent:t}),f&&el('button',{textContent:'OK',onclick:f}))))
   setup();links();now();day();$('tabs').replaceChildren(...[['upcoming','Creative wall'],['posted',S.channel?.filesOnly?'Used':'Posted'],['problems','Problems'],['skipped','Skipped']].map(([k,l])=>el('button',{'aria-pressed':String(k==tab),textContent:l+(S[k].length&&k!='upcoming'?` (${S[k].length})`:''),onclick:()=>{tab=k;draw(true)}})));wall()}
  if($('dlg').open)detail();bars()}
 $('per').onchange=e=>e.target.value&&post('settings',{perDay:e.target.value});$('less').onclick=()=>post('settings',{perDay:S.settings.perDay-1});$('more').onclick=()=>post('settings',{perDay:S.settings.perDay+1})
+async function move(at){const w=S.upcoming.filter(c=>c.status=='scheduled'&&c.at>Date.now()).length,g=S.gap||60
+ if(!confirm(`${at?`The next video goes out at ${at}`:'The next video goes out on Instagram in a few minutes'}, then one every ${g} minutes.${w?` ${w} posts waiting in Buffer are moved.`:''} Go on?`))return
+ $('mvNow').disabled=$('mvGo').disabled=true;$('mvNow').textContent='Moving…';try{await post('startFrom',at?{at}:{})}finally{$('mvNow').textContent='Start posting now';$('mvAt').value='';draw(true)}}
+$('mvNow').onclick=()=>move('');$('mvGo').onclick=()=>$('mvAt').value?move($('mvAt').value):$('mvAt').focus()
 for(const k of['make','publish','approve'])$(k).onchange=e=>post('settings',{[k]:e.target.checked});for(const k of['firstPost','windowHours'])$(k).onchange=e=>e.target.value&&post('settings',{[k]:e.target.value})
 $('close').onclick=()=>$('dlg').close();$('dlg').onclose=()=>{open=null;$('det').replaceChildren();dsig='';localErr='';draw(true)};$('dlg').onclick=e=>e.target===$('dlg')&&$('dlg').close()
 const mq=matchMedia('(max-width:960px)'),fold=()=>{$('plan').open=!mq.matches};mq.onchange=fold;fold();$('sum').onclick=e=>{if(!mq.matches)e.preventDefault()}
