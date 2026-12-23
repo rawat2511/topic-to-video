@@ -4,9 +4,9 @@ Give it a topic. Claude Code asks how it should sound and look, plans the videos
 
 Every video has a voiceover, drawn scenes, subtitles, music, sound effects, four thumbnails and a caption. It all runs on your own computer, on Windows, macOS or Linux.
 
-[![Watch the setup video](docs/setup-video.jpg)](docs/setup-video.mp4)
+https://github.com/user-attachments/assets/d513eb1c-def6-4de9-81e6-9ac2ee58100a
 
-**New here?** [Watch the setup video](docs/setup-video.mp4) (77 seconds), then follow the [setup guide](SETUP_GUIDE.md).
+**New here?** Watch the setup video above (77 seconds, or [download it](https://github.com/rawat2511/topic-to-video/raw/main/docs/setup-video.mp4)), then follow the [setup guide](SETUP_GUIDE.md).
 
 ## What you need
 

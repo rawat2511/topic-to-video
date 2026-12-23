@@ -1,8 +1,8 @@
 # Setup guide
 
-[![Watch the setup video](docs/setup-video.jpg)](docs/setup-video.mp4)
+https://github.com/user-attachments/assets/d513eb1c-def6-4de9-81e6-9ac2ee58100a
 
-**[Watch the video](docs/setup-video.mp4)** (77 seconds, with sound). It follows the same five steps as this page.
+The video is 77 seconds long and has sound. No player above? [Download it](https://github.com/rawat2511/topic-to-video/raw/main/docs/setup-video.mp4). It follows the same five steps as this page.
 
 | Step | What you do | Time it takes |
 |---|---|---|
