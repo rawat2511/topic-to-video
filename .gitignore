@@ -5,6 +5,8 @@ videos/
 *.webm
 *.wav
 *.mp3
+# The only video in the repo: how to set it up
+!docs/setup-video.mp4
 
 # Your channel, plan, history and Buffer API key: never uploaded
 data/*
