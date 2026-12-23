@@ -51,7 +51,7 @@ const NEEDS_SETUP = !titles.length
 const ROADMAP = [...(CHANNEL.intro && titles.length ? [[0, 'Channel intro', 'Start here', 'Intro']] : []), ...titles]
 const TITLES = new Map(ROADMAP.map((r) => [r[0], r]))
 const SCRIPTS = readJson(at('data', 'scripts.json'), {})
-const DEFAULTS = { perDay: 7, firstPost: '09:00', windowHours: 12, daysAhead: 1, make: false, publish: false, approve: true, model: '' }
+const DEFAULTS = { perDay: 7, firstPost: '09:00', windowHours: 12, daysAhead: 1, make: false, publish: false, youtube: false, approve: true, model: '' }
 const state = { items: {}, ...readJson(at('data', 'state.json'), {}) }
 state.settings = { ...DEFAULTS, ...CHANNEL.posting, ...state.settings }
 const config = readJson(at('data', 'config.json'), {})
@@ -370,7 +370,10 @@ async function findChannel() {
     const c = await gql('query($i: ChannelsInput!) { channels(input: $i) { id name service type } }', { i: { organizationId: o.id } })
     const ig = c.channels.find((x) => x.service === 'instagram')
     if (ig) {
-      Object.assign(config, { orgId: o.id, limit: o.limits?.scheduledPosts || 10, channelId: ig.id, channelName: ig.name, channelType: ig.type }); saveConfig()
+      Object.assign(config, { orgId: o.id, limit: o.limits?.scheduledPosts || 10, channelId: ig.id, channelName: ig.name, channelType: ig.type })
+      const yt = c.channels.find((x) => x.service === 'youtube')
+      if (yt) config.youtube = { ...(config.youtube?.id === yt.id ? config.youtube : {}), id: yt.id, name: yt.name }; else delete config.youtube
+      saveConfig()
       return
     }
   }
@@ -378,25 +381,29 @@ async function findChannel() {
 }
 const channelReady = () => !FILES_ONLY && config.bufferKey && config.channelId && config.channelType !== 'profile'
 
+// Sends a file to Buffer. Nothing is posted by this, so it can safely be repeated.
+async function upload(no, file) {
+  const body = await fsp.readFile(file)
+  const b64 = (s) => Buffer.from(s).toString('base64')
+  const up = await fetch(UPLOAD, { method: 'POST', body, headers: { Authorization: `Bearer ${config.bufferKey}`, 'Tus-Resumable': '1.0.0', 'Content-Type': 'application/offset+octet-stream', 'Upload-Length': String(body.length), 'Upload-Metadata': `filename ${b64(`video-${pad(no)}.mp4`)},organizationId ${b64(config.orgId)}` } })
+  if (up.status === 403) throw new Error('The Buffer API key may not upload media. Make a new key that has assets:write and assets:read.')
+  if (!up.ok) throw new Error(`Buffer refused the upload (${up.status}): ${(await up.text()).slice(0, 200)}`)
+  return (await up.json()).id
+}
 async function publish(no, dueAt) {
   const it = item(no), dir = dirOf(no)
   // Everything before createPost can safely be repeated.
   const c = await run(PY, [at('engine', 'scripts', 'render.py'), dir, 'video', '--add-cover', String(it.thumb || 1)])
   const cover = Number(/cover_ms (\d+)/.exec(c.out)?.[1])
   if (c.code || !cover) throw new Error('Could not add the cover: ' + tail(c))
-  const body = await fsp.readFile(path.join(dir, 'video-post.mp4'))
-  const b64 = (s) => Buffer.from(s).toString('base64')
-  const up = await fetch(UPLOAD, { method: 'POST', body, headers: { Authorization: `Bearer ${config.bufferKey}`, 'Tus-Resumable': '1.0.0', 'Content-Type': 'application/offset+octet-stream', 'Upload-Length': String(body.length), 'Upload-Metadata': `filename ${b64(`video-${pad(no)}.mp4`)},organizationId ${b64(config.orgId)}` } })
-  if (up.status === 403) throw new Error('The Buffer API key may not upload media. Make a new key that has assets:write and assets:read.')
-  if (!up.ok) throw new Error(`Buffer refused the upload (${up.status}): ${(await up.text()).slice(0, 200)}`)
-  const asset = await up.json()
+  const assetId = await upload(no, path.join(dir, 'video-post.mp4'))
   Object.assign(it, { status: 'sending', dueAt }); save()
   let d
   try {
     d = await gql(`mutation($i: CreatePostInput!) { createPost(input: $i) { ... on PostActionSuccess { post { id dueAt status } } ... on MutationError { message } } }`, {
       i: {
         channelId: config.channelId, text: it.caption, schedulingType: 'automatic', mode: 'customScheduled', dueAt: new Date(dueAt).toISOString(),
-        assets: [{ video: { id: asset.id, metadata: { thumbnailOffset: cover } } }],
+        assets: [{ video: { id: assetId, metadata: { thumbnailOffset: cover } } }],
         // The voice is computer-made and sounds real, so the post carries Instagram's AI label.
         metadata: { instagram: { type: 'reel', shouldShareToFeed: true, isAiGenerated: true } },
       },
@@ -411,8 +418,9 @@ async function publish(no, dueAt) {
 // With all = true it also takes over times that were changed in Buffer itself.
 async function syncPosts(all = false) {
   const open = Object.entries(state.items).filter(([, i]) => i.status === 'scheduled' && i.postId && (all || i.dueAt < Date.now() - 2 * MIN))
-  if (!open.length) return
-  const d = await gql(`query($i: PostsInput!) { posts(first: 50, input: $i) { edges { node { id status dueAt externalLink error { message } } } } }`, { i: { organizationId: config.orgId, sort: [{ field: 'dueAt', direction: 'desc' }], filter: { channelIds: [config.channelId], status: ['sent', 'error', ...(all ? ['scheduled', 'sending'] : [])] } } })
+  const tube = Object.entries(state.items).filter(([, i]) => i.yt?.status === 'scheduled' && (all || i.yt.dueAt < Date.now() - 2 * MIN))
+  if (!open.length && !tube.length) return
+  const d = await gql(`query($i: PostsInput!) { posts(first: 50, input: $i) { edges { node { id status dueAt externalLink error { message } } } } }`, { i: { organizationId: config.orgId, sort: [{ field: 'dueAt', direction: 'desc' }], filter: { channelIds: [config.channelId, ...(tube.length && config.youtube ? [config.youtube.id] : [])], status: ['sent', 'error', ...(all ? ['scheduled', 'sending'] : [])] } } })
   const by = new Map(d.posts.edges.map((e) => [e.node.id, e.node]))
   for (const [no, i] of open) {
     const p = by.get(i.postId); if (!p) continue
@@ -422,14 +430,24 @@ async function syncPosts(all = false) {
     if (p.status === 'error') Object.assign(i, { status: 'check', error: 'Instagram did not accept it: ' + (p.error?.message || 'no reason given') })
     logLine(no, 'Buffer says: ' + p.status)
   }
+  for (const [no, { yt }] of tube) {
+    const p = by.get(yt.postId); if (!p) continue
+    if (p.dueAt) yt.dueAt = Date.parse(p.dueAt)
+    if (p.status === 'sent') Object.assign(yt, { status: 'posted', link: p.externalLink || '', error: '' })
+    if (p.status === 'error') { // it did not go out: two more tries, then a person has to look
+      const tries = (yt.tries || 0) + 1, error = 'YouTube did not accept it: ' + (p.error?.message || 'no reason given')
+      state.items[no].yt = { status: tries < 3 ? 'retry' : 'check', tries, error }
+    }
+    if (['sent', 'error'].includes(p.status)) logLine(no, 'Buffer says about YouTube: ' + p.status)
+  }
   save()
 }
 
 const MOVE = 'mutation($i: EditPostInput!) { editPost(input: $i) { ... on PostActionSuccess { post { id dueAt } } ... on MutationError { message } } }'
 // A video that comes back late (taken back, made again, no longer skipped) must not end up behind higher numbers.
 // The waiting posts share out the same times again, lowest number first.
-async function keepOrder() {
-  const wait = Object.entries(state.items).filter(([, i]) => i.status === 'scheduled' && i.postId && i.dueAt > Date.now() + 3 * MIN).sort((x, y) => x[0] - y[0])
+async function keepOrder(tube = false) {
+  const wait = Object.entries(state.items).map(([no, i]) => [no, tube ? i.yt || {} : i]).filter(([, i]) => i.status === 'scheduled' && i.postId && i.dueAt > Date.now() + 3 * MIN).sort((x, y) => x[0] - y[0])
   // The new times are written down first, so a move that was interrupted is finished and no time gets lost.
   const times = wait.map(([, i]) => i.moveTo || i.dueAt).sort((x, y) => x - y)
   if (wait.every(([, i], k) => i.dueAt === times[k])) return
@@ -443,7 +461,63 @@ async function keepOrder() {
       }
       delete i.moveTo; save()
     }
-  } catch (e) { publishPausedUntil = Math.max(publishPausedUntil, Date.now() + 10 * MIN); throw e }
+  } catch (e) { if (tube) tubePausedUntil = Date.now() + 30 * MIN; else publishPausedUntil = Math.max(publishPausedUntil, Date.now() + 10 * MIN); throw e }
+}
+
+// ---------- YouTube Shorts ----------
+// YouTube is a line of its own: the same videos in the same order, but only as many a day as Buffer allows there
+// (free plan: 1). A video goes to YouTube once it is posted or scheduled on Instagram, so approving it once is enough.
+let tubePausedUntil = 0, tubeBusy = false
+const TUBE_DAY = 24 * 60 * MIN + 15 * MIN // Buffer counts 24 hours to the second, from the moment a Short really went out
+const tubeReady = () => channelReady() && !!config.youtube?.id
+const tubeLimit = () => config.youtube?.limit === null ? 50 : config.youtube?.limit ?? 1
+async function readTubeLimit() {
+  const d = await gql('query($i: DailyPostingLimitsInput!) { dailyPostingLimits(input: $i) { channelId limit } }', { i: { channelIds: [config.youtube.id] } })
+  const l = d.dailyPostingLimits?.find((x) => x.channelId === config.youtube.id)
+  if (l) Object.assign(config.youtube, { limit: l.limit }) // null: no limit
+}
+const nextTube = () => {
+  const items = ROADMAP.map((r) => [r[0], state.items[r[0]]]).filter(([, i]) => i)
+  const next = items.find(([no, i]) => ['scheduled', 'posted'].includes(i.status) && (!i.yt || i.yt.status === 'retry') && fs.existsSync(path.join(dirOf(no), 'video.mp4')))
+  const limit = tubeLimit(); if (!next || limit < 1) return null
+  const out = items.map(([, i]) => i.yt).filter((y) => y?.dueAt && ['scheduled', 'posted', 'check'].includes(y.status)).map((y) => y.dueAt).sort((a, b) => b - a)
+  // Spread over the day, and never more than the limit in any 24 hours.
+  const at = Math.max(Date.now() + 8 * MIN, out.length ? out[0] + TUBE_DAY / limit : 0, out[limit - 1] ? out[limit - 1] + TUBE_DAY : 0)
+  return { no: next[0], at: Math.ceil(at / MIN) * MIN, waiting: items.filter(([, i]) => i.yt?.status === 'scheduled' && i.yt.dueAt > Date.now()).length, back: items.some(([no, i]) => no > next[0] && i.yt?.status === 'scheduled' && i.yt.dueAt > Date.now()) }
+}
+async function publishTube(no, dueAt) {
+  const it = item(no), tries = it.yt?.tries
+  const assetId = await upload(no, path.join(dirOf(no), 'video.mp4'))
+  if (!['scheduled', 'posted'].includes(it.status) || !state.settings.youtube) return // taken back or switched off meanwhile
+  const plain = (s) => s.replace(/[<>]/g, '') // YouTube refuses these two signs
+  it.yt = { status: 'check', dueAt, tries, error: 'The studio stopped while sending it. Look in Buffer first: the Short may already be there.' }; save()
+  let d
+  try {
+    d = await gql(`mutation($i: CreatePostInput!) { createPost(input: $i) { ... on PostActionSuccess { post { id dueAt status } } ... on MutationError { message } } }`, {
+      i: {
+        channelId: config.youtube.id, text: plain(it.caption || '').slice(0, 4900), schedulingType: 'automatic', mode: 'customScheduled', dueAt: new Date(dueAt).toISOString(),
+        assets: [{ video: { id: assetId } }],
+        metadata: { youtube: { type: 'short', title: plain((Number(no) === 0 && it.caption?.split('\n')[0].trim()) || TITLES.get(Number(no))[1]).slice(0, 100), categoryId: CHANNEL.youtubeCategory || '27', privacy: 'public', madeForKids: false, isAiGenerated: true } },
+      },
+    })
+  } catch (e) { it.yt.error = `${e.message} Look in Buffer first: the Short may already be there.`; save(); throw e }
+  if (!d.createPost?.post) { const m = d.createPost?.message || 'the Short was not created'; it.yt = { status: 'retry', tries, error: m }; tubePausedUntil = Date.now() + 360 * MIN; throw new Error('Buffer: ' + m) }
+  it.yt = { status: 'scheduled', postId: d.createPost.post.id, dueAt, tries, error: '' }; save()
+  logLine(no, `YouTube: scheduled for ${new Date(dueAt).toLocaleString()}`)
+}
+async function tickTube() {
+  if (tubeBusy || publishing || !tubeReady() || !state.settings.youtube || Date.now() < Math.max(tubePausedUntil, publishPausedUntil) || !lastSync) return
+  tubeBusy = true
+  try {
+    if (!(Date.now() - config.youtube.limitAt < 24 * 60 * MIN)) { // once a day; when Buffer gives no answer, the last known number stays
+      config.youtube.limitAt = Date.now(); await readTubeLimit().catch((e) => logLine('YouTube', e.message)); saveConfig()
+    }
+    await keepOrder(true)
+    const n = nextTube()
+    // Three days wait in Buffer, so YouTube goes on for a while when this computer is off.
+    // One that comes back late goes at once, so that keepOrder can put it before the higher numbers.
+    if (n && n.waiting < (n.back ? config.limit || 10 : Math.min(config.limit || 10, 3 * tubeLimit()))) await publishTube(n.no, n.at)
+  } catch (e) { notice = 'YouTube: ' + e.message; tubePausedUntil = Math.max(tubePausedUntil, Date.now() + 30 * MIN); logLine('YouTube', e.message); save() } finally { tubeBusy = false }
 }
 
 // ---------- the two loops ----------
@@ -497,17 +571,18 @@ const view = () => {
     const it = state.items[no] || { status: 'waiting' }, [, title, mod, phase] = TITLES.get(Number(no)) || [no, 'Not in the plan any more', '', '']
     const has = (f) => fs.existsSync(path.join(dirOf(no), f))
     const { status, step: st, error, thumb, caption, approved, link, seconds, version, attempts } = it
-    return { no: Number(no), title, module: mod, phase, at: dueAt ?? it.dueAt ?? null, status, step: st, error, thumb: thumb || 1, caption, approved, link, seconds, attempts, v: version || 0, hasVideo: status !== 'making' && has('video.mp4'), hasThumbs: status !== 'making' && has('video-thumb-1.jpg') }
+    return { no: Number(no), title, module: mod, phase, at: dueAt ?? it.dueAt ?? null, status, step: st, error, thumb: thumb || 1, caption, approved, link, seconds, attempts, yt: it.yt && { status: it.yt.status, at: it.yt.dueAt || null, link: it.yt.link, error: it.yt.error }, v: version || 0, hasVideo: status !== 'making' && has('video.mp4'), hasThumbs: status !== 'making' && has('video-thumb-1.jpg') }
   }
   const items = Object.entries(state.items)
   const upcoming = [...items.filter(([, i]) => ['scheduled', 'sending'].includes(i.status)).map(([n]) => card(n)), ...planned.map((p) => card(p.no, p.at))].sort((a, b) => a.at - b.at)
   return {
     channel: { name: CHANNEL.name, filesOnly: FILES_ONLY }, needsSetup: NEEDS_SETUP, stopping: stopNow, maxPerDay: MAX_PER_DAY, progress: progress(now), build: BUILD, updated: stamp() !== BUILD, settings: state.settings, now, upcoming,
     posted: items.filter(([, i]) => i.status === 'posted').map(([n]) => card(n)).sort((a, b) => b.at - a.at),
-    problems: items.filter(([, i]) => ['failed', 'check'].includes(i.status)).map(([n]) => card(n)),
+    problems: items.filter(([, i]) => ['failed', 'check'].includes(i.status) || i.yt?.status === 'check').map(([n]) => card(n)),
     skipped: items.filter(([, i]) => i.status === 'skipped').map(([n]) => card(n)),
     slots: slotsOn(new Date(now)), gap: gapOf(), lastAt: slotsOf(new Date(now)).at(-1), postCap: POST_CAP, total: ROADMAP.length - 1, making: makingNo, notice, makePausedUntil: makePausedUntil > now ? makePausedUntil : 0,
     buffer: { key: !!config.bufferKey, channel: config.channelName || '', personal: config.channelType === 'profile', limit: config.limit || 10 }, health,
+    youtube: { channel: config.youtube?.name || '', limit: tubeLimit(), next: tubeReady() ? (([no, i] = []) => i ? { no: Number(no), at: i.yt.dueAt, sent: true } : nextTube())(items.filter(([, i]) => i.yt?.status === 'scheduled' && i.yt.dueAt > now).sort((a, b) => a[1].yt.dueAt - b[1].yt.dueAt)[0]) : null },
   }
 }
 const pad2 = (n) => String(n).padStart(2, '0')
@@ -533,6 +608,13 @@ const actions = {
     if (!config.channelId) throw bad('The key works, but no Instagram account is connected in Buffer yet. Connect it at publish.buffer.com, then press Check again.')
     if (config.channelType === 'profile') throw bad('This is a personal Instagram account. Change it to a professional account in the Instagram app, reconnect it in Buffer, then press Check again.')
   },
+  async youtube(b) {
+    if (!b.on) { state.settings.youtube = false; return }
+    if (!channelReady()) throw bad('Connect Instagram first.')
+    if (!config.youtube) await findChannel().catch((e) => { throw bad(e.message) })
+    if (!config.youtube) throw bad('YouTube is not connected in Buffer yet. Open publish.buffer.com/settings/channels, connect YouTube with the Google account that owns your channel, then switch this on again.')
+    state.settings.youtube = true; tubePausedUntil = 0
+  },
   async health() {
     const h = await checkHealth()
     if (h.every((x) => x.ok)) { // fixed: carry on at once
@@ -551,8 +633,16 @@ const actions = {
     else if (b.do === 'skip') { if (busy || ['scheduled', 'posted'].includes(it.status)) need(); it.before = fs.existsSync(path.join(dirOf(no), 'video.mp4')) ? 'ready' : 'waiting'; it.status = 'skipped' }
     else if (b.do === 'unskip') { need('skipped'); it.status = it.before || 'waiting' }
     else if (b.do === 'remake') { need('ready', 'failed', 'check'); if (it.postId) throw bad('Take it back from Buffer first.'); delete it.written; delete it.session; Object.assign(it, { status: 'waiting', attempts: 0, error: '', note: String(b.value || '').slice(0, 2000) }); delete it.dueAt }
+    else if (b.do === 'ytthere') { if (it.yt?.status === 'check') it.yt = { ...it.yt, status: 'posted', error: '' } }
+    else if (b.do === 'ytagain') { if (it.yt?.status === 'check') delete it.yt }
     else if (b.do === 'takeback') {
       need('scheduled')
+      if (tubeBusy) throw bad('A video is being sent to YouTube at this moment. Try again in a minute.')
+      if (it.yt?.status === 'scheduled' && it.yt.dueAt > Date.now()) { // the same video waits for YouTube too
+        const y = await gql('mutation($i: DeletePostInput!) { deletePost(input: $i) { __typename ... on MutationError { message } } }', { i: { id: it.yt.postId } })
+        if (y.deletePost?.message) throw bad('Buffer: ' + y.deletePost.message)
+        delete it.yt; save()
+      }
       const d = await gql('mutation($i: DeletePostInput!) { deletePost(input: $i) { __typename ... on MutationError { message } } }', { i: { id: it.postId } })
       if (d.deletePost?.message) throw bad('Buffer: ' + d.deletePost.message)
       Object.assign(it, { status: 'ready', approved: false }); delete it.postId; delete it.dueAt; delete it.moveTo
@@ -640,6 +730,6 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log(`Topic to Video: http://localhost:${PORT}\nKeep this window open while videos are being made. Press Ctrl+C to stop.`)
   if (process.argv.includes('--open')) { const u = `http://localhost:${PORT}`; const c = WIN ? spawn('cmd', ['/c', 'start', '', u], { windowsHide: true }) : spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [u], { stdio: 'ignore' }); c.on('error', () => {}) }
   checkHealth()
-  setInterval(tickMake, 5000); setInterval(tickPublish, Number(process.env.PUBLISH_EVERY || 15000))
+  setInterval(tickMake, 5000); setInterval(tickPublish, Number(process.env.PUBLISH_EVERY || 15000)); setInterval(tickTube, Number(process.env.PUBLISH_EVERY || 20000))
 })
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stopNow = true; for (const c of children) killTree(c); setTimeout(() => process.exit(0), 300) })

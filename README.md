@@ -120,6 +120,16 @@ If Buffer has more than one Instagram account, the app takes the first one it fi
 
 **To disconnect:** delete the key in Buffer's API settings. The app can then do nothing in your account. Posts that Buffer already holds still go out, so delete those in Buffer too.
 
+### YouTube Shorts too
+
+1. Connect YouTube at https://publish.buffer.com/settings/channels, with the Google account that owns the channel.
+2. Switch on **Post to YouTube** in the dashboard. A green dot shows your channel name.
+
+- YouTube gets the same videos in the same order, starting with the first. A video goes there once it is posted or scheduled on Instagram, so you approve it once.
+- **Buffer allows only a few Shorts a day:** 1 on the free plan when this was written (December 2026), more on paid plans. The app asks Buffer once a day for the current number, spreads the Shorts and keeps to it. YouTube therefore runs behind Instagram.
+- The title is the video's title, the description is the caption, and the Short is marked as made with AI and not made for kids. Buffer cannot set a thumbnail for Shorts.
+- A second channel also raises Buffer's free request limit from 1,000 to 2,000 in 30 days, shared by both.
+
 **Not posting to Instagram?** Choose "files only" at setup. No Buffer or Instagram account is needed.
 
 ## What people use it for
@@ -160,7 +170,7 @@ It is built for one person, one channel and one computer.
 - **Your computer must stay awake.** Set sleep to "Never" while it is plugged in. On a Mac, `./start.sh` does this for you.
 - **Disk space.** A video needs about 20 MB. Making pauses when less than 5 GB is free.
 - **Plain files, no database.** Two studios on one folder would overwrite each other. For several channels, clone the repo once per channel and give each its own `PORT`.
-- **Instagram only** for posting by itself. For other sites, use files only and upload by hand.
+- **Instagram and YouTube Shorts** for posting by itself, and YouTube only next to Instagram. For other sites, use files only and upload by hand.
 
 ## Files
 
