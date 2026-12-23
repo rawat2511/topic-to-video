@@ -1,0 +1,16 @@
+{
+  "name": "topic-to-video",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Give it a topic and Claude Code makes a series of short vertical videos about it. A dashboard plans them and can post them to Instagram.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "setup": "node setup.mjs",
+    "check": "node setup.mjs --check",
+    "selftest": "node setup.mjs --selftest",
+    "plan": "node tools/plan.mjs",
+    "start": "node server.mjs --open"
+  },
+  "engines": { "node": ">=20" }
+}

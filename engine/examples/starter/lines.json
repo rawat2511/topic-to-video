@@ -1,0 +1,12 @@
+[["question","You used AI today.",0.2],
+["question","But can you explain what happened inside?",0.5],
+["idea","Think of a function in your code.",0.2],
+["idea","It takes an input, and returns an output.",0.35],
+["idea","An LLM is the same idea. Text in, text out.",0.5],
+["example","You type a question.",0.2],
+["example","The model reads all of it.",0.2],
+["example","And it writes the answer, piece by piece.",0.5],
+["apply","For you, it's one function call.",0.2],
+["apply","But nobody wrote the logic inside by hand. It was learned.",0.5],
+["remember","An LLM is a learned function. Text in, text out.",0.5],
+["next","Next, what this channel will teach you.",1.9]]

@@ -1,0 +1,18 @@
+{
+  "name": "Ten Minute Kitchen",
+  "topic": "Small cooking techniques that make weekday dinners better",
+  "audience": "Busy people who cook at home and are not sure why a dish goes wrong",
+  "level": "beginner",
+  "tone": "Warm and a little funny, like a friend standing next to you in the kitchen.",
+  "series": false,
+  "intro": false,
+  "targetSeconds": 45,
+  "voice": { "name": "bf_emma", "lang": "en-gb", "speed": 1 },
+  "music": 0.6,
+  "look": { "character": "none", "shapes": false, "colors": { "Y": "#F6E7CB", "V": "#7A2E1D", "CY": "#F2B84B", "PK": "#C8553D", "G": "#4F7942", "R": "#2F3E2E" } },
+  "caption": { "style": "One line that makes you hungry, then the tip in two lines.", "callToAction": "Save this for tonight.", "hashtags": ["#HomeCooking", "#CookingTips"] },
+  "rules": ["Metric units, with cups in brackets", "Say safe temperatures for meat and eggs"],
+  "avoid": ["Health claims", "Brand names"],
+  "publish": "none",
+  "posting": { "perDay": 2 }
+}

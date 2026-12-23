@@ -1,0 +1,27 @@
+0.3 key x16/0.15
+hook.1:enter thud
+box.1:in+0.3 pop 300 x3/0.22
+box.1:magic+0.1 sparkle
+open.0:opens thud
+open.0:opens+0.15 pop 400
+token.0 pop 380 x5/0.12
+token.1:token pop 600 x5/0.05
+token.2:pick+0.6 ding
+inside.1:emb pop
+inside.1:neural pop
+inside.1:transformer pop
+rag.0+0.25 key x22/0.075
+rag.2 pop 330 x3/0.14
+rag.2+1.35 ding
+agent.1:model pop
+agent.1:tools pop
+agent.1:loop pop
+agent.2+0.25 key x18/0.075
+ship.1:test ding 880
+ship.1:secure ding 988
+ship.1:put+0.4 ding 1319
+rules.2+0.1 key x11/0.05
+rules.3+0.3 thud x6/0.24
+ready.0:ready ding
+end.0:follow+0.55 tada
+end.1 pop 400

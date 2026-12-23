@@ -1,0 +1,132 @@
+[
+[
+"hook",
+"You use AI every day.",
+0.18
+],
+[
+"hook",
+"But do you know what happens after you press Enter?",
+0.55
+],
+[
+"box",
+"For most developers, it's a black box.",
+0.15
+],
+[
+"box",
+"Text goes in. Magic comes out.",
+0.35
+],
+[
+"open",
+"This channel opens that box.",
+0.55
+],
+[
+"token",
+"We start from zero.",
+0.15
+],
+[
+"token",
+"What is a token?",
+0.15
+],
+[
+"token",
+"How does a model pick the next word?",
+0.4
+],
+[
+"inside",
+"Then we go inside.",
+0.15
+],
+[
+"inside",
+"Embeddings, neural networks, and the transformer, in plain words.",
+0.4
+],
+[
+"rag",
+"Next, you build.",
+0.15
+],
+[
+"rag",
+"You'll call a model from your own code,",
+0.08
+],
+[
+"rag",
+"and connect it to your own documents.",
+0.45
+],
+[
+"agent",
+"Then, we build an agent.",
+0.15
+],
+[
+"agent",
+"A model, with tools, in a loop.",
+0.2
+],
+[
+"agent",
+"No framework. Just code you understand.",
+0.45
+],
+[
+"ship",
+"And we don't stop at a demo.",
+0.15
+],
+[
+"ship",
+"We test it, secure it, and put it live on the internet.",
+0.5
+],
+[
+"rules",
+"Here's how to follow along.",
+0.15
+],
+[
+"rules",
+"Every video is under two minutes.",
+0.15
+],
+[
+"rules",
+"Every video has a number.",
+0.15
+],
+[
+"rules",
+"And each one builds on the one before.",
+0.45
+],
+[
+"ready",
+"If you can write a little code, you're ready.",
+0.15
+],
+[
+"ready",
+"No maths degree needed.",
+0.5
+],
+[
+"end",
+"Follow the series, and watch in order.",
+0.2
+],
+[
+"end",
+"Video one is next.",
+1.9
+]
+]

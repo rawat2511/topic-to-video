@@ -1,0 +1,9 @@
+question.1 pop
+idea.0 pop
+idea.2 pop 520
+example.0 pop
+example.1 pop 500
+example.2 pop 560
+apply.0 key x20/0.07
+remember.0 ding
+next.0 tada

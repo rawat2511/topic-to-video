@@ -1,0 +1,15 @@
+{
+  "name": "AI From Zero",
+  "topic": "How AI works, from what a token is to putting your own AI agent online",
+  "audience": "Software developers who use AI coding tools but do not know how LLMs, RAG or agents work",
+  "level": "beginner in AI, can write a little code",
+  "goal": "Build an AI agent and put it live on the internet",
+  "tone": "A friendly senior developer explaining to a colleague. Plain words, short sentences, no hype.",
+  "series": true,
+  "targetSeconds": 80,
+  "voice": { "name": "am_michael", "lang": "en-us", "speed": 1.06 },
+  "rules": ["Label invented numbers \"example numbers\" on screen", "Show real, short code in the apply part"],
+  "avoid": ["Maths that was not explained in an earlier video"],
+  "publish": "buffer",
+  "posting": { "perDay": 5, "firstPost": "09:00", "windowHours": 12 }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "Spanish Before You Land",
+  "topic": "Spanish phrases for travellers, one situation per video",
+  "audience": "English speakers with a trip to Spain or Latin America in the next months",
+  "level": "complete beginner",
+  "goal": "Order food, find the way and solve small problems in Spanish",
+  "tone": "Patient and encouraging. Every phrase is explained once and used twice.",
+  "series": true,
+  "targetSeconds": 60,
+  "voice": { "name": "af_heart", "lang": "en-us", "speed": 0.98 },
+  "caption": { "style": "The phrase, its meaning, and when to use it.", "callToAction": "Follow for the next situation.", "hashtags": ["#LearnSpanish", "#TravelSpanish"] },
+  "rules": ["Show every Spanish phrase on screen with its English meaning", "Write Spanish words in the voiceover so that an English voice says them clearly"],
+  "publish": "buffer",
+  "posting": { "perDay": 2, "firstPost": "18:00", "windowHours": 3 }
+}
