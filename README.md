@@ -4,6 +4,10 @@ Give it a topic. Claude Code asks how it should sound and look, plans the videos
 
 Every video has a voiceover, drawn scenes, subtitles, music, sound effects, four thumbnails and a caption. It all runs on your own computer, on Windows, macOS or Linux.
 
+[![Watch the setup video](docs/setup-video.jpg)](docs/setup-video.mp4)
+
+**New here?** [Watch the setup video](docs/setup-video.mp4) (77 seconds), then follow the [setup guide](SETUP_GUIDE.md).
+
 ## What you need
 
 | | Needed for | Where |
@@ -41,6 +45,8 @@ Claude Code installs the tools and asks you about:
 - **Posting:** Instagram through Buffer, or only files
 
 Then it writes your video plan, makes a test video and tells you how to start.
+
+**Where the video topics come from:** from you. Claude Code turns your answers into a list of titles, and you approve it. It is saved in `data/plan/` on your computer. You can also give it your own spreadsheet, syllabus or scripts. More in the [setup guide](SETUP_GUIDE.md#where-the-video-topics-come-from).
 
 ### Or by hand
 
@@ -155,6 +161,7 @@ It is built for one person, one channel and one computer.
 
 | Path | What it is |
 |---|---|
+| `SETUP_GUIDE.md`, `docs/` | The setup guide and video for people |
 | `SETUP_WITH_CLAUDE.md` | The setup that Claude Code follows |
 | `setup.mjs` | Installs and checks everything (`--check`, `--selftest`) |
 | `server.mjs`, `public/` | The app and its dashboard |
