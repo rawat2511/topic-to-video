@@ -447,7 +447,7 @@ async function keepOrder() {
 }
 
 // ---------- the two loops ----------
-let making = false, publishing = false, lastSync = 0
+let making = false, publishing = false, lastSync = 0, lastSeen = 0 // lastSeen: somebody was using the dashboard
 var publishPausedUntil = 0
 async function tickMake() {
   if (making || !state.settings.make || Date.now() < makePausedUntil) return
@@ -465,7 +465,9 @@ async function tickPublish() {
   publishing = true
   try {
     // Every look costs one of Buffer's monthly requests, so: once at the start, then every 2 hours.
-    if (Date.now() - lastSync > 120 * MIN) { const first = !lastSync; lastSync = Date.now(); await syncPosts(first) }
+    // While somebody uses the dashboard: also 6 minutes after a post was due, at most every 10 minutes.
+    const now = Date.now(), due = Object.values(state.items).some((i) => i.status === 'scheduled' && i.dueAt < now - 6 * MIN)
+    if (now - lastSync > 120 * MIN || (due && now - lastSeen < MIN && now - lastSync > 10 * MIN && now >= publishPausedUntil)) { const first = !lastSync; lastSync = Date.now(); await syncPosts(first) }
     if (!state.settings.publish || Date.now() < publishPausedUntil) return
     await keepOrder()
     const waitingInBuffer = Object.values(state.items).filter((i) => i.status === 'scheduled' && i.dueAt > Date.now() - 5 * MIN).length
@@ -621,7 +623,7 @@ const server = http.createServer(async (req, res) => {
   const json = (c, v) => { res.writeHead(c, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(v)) }
   if (req.method === 'GET') {
     if (url.pathname === '/') return sendFile(req, res, at('public', 'index.html'))
-    if (url.pathname === '/api/state') return json(200, view())
+    if (url.pathname === '/api/state') { if (url.searchParams.has('seen')) lastSeen = Date.now(); return json(200, view()) }
     if (/^\/fonts\/[am]\.woff2$/.test(url.pathname)) return sendFile(req, res, at('engine', 'assets', path.basename(url.pathname)), true)
     const m = /^\/v\/(\d{4})\/(video\.mp4|video-thumb-[1-4]\.jpg)$/.exec(url.pathname)
     if (m) return sendFile(req, res, at('videos', m[1], m[2]), true)
