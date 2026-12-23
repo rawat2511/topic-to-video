@@ -33,8 +33,8 @@ export function checkChannel(c) {
   for (const k of ['rules', 'avoid']) need(Array.isArray(c[k]), `"${k}" must be a list`)
   need(Array.isArray(c.caption.hashtags), '"caption.hashtags" must be a list')
   const p = c.posting
-  need(p.perDay === undefined || (Number.isInteger(p.perDay) && p.perDay >= 1 && p.perDay <= 25), '"posting.perDay" must be from 1 to 25')
-  need(p.windowHours === undefined || (p.windowHours >= 1 && p.windowHours <= 14), '"posting.windowHours" must be from 1 to 14')
+  need(p.perDay === undefined || (Number.isInteger(p.perDay) && p.perDay >= 1 && p.perDay <= 100), '"posting.perDay" must be from 1 to 100')
+  need(p.windowHours === undefined || (p.windowHours >= 1 && p.windowHours <= 24), '"posting.windowHours" must be from 1 to 24')
   need(p.firstPost === undefined || /^([01]\d|2[0-3]):[0-5]\d$/.test(p.firstPost), '"posting.firstPost" must look like 09:00')
   // Making and posting start only when a person switches them on in the dashboard.
   for (const k of ['make', 'publish']) need(!(k in p), `remove "posting.${k}": it is a switch in the dashboard`)
