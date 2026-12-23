@@ -103,7 +103,7 @@ export function plan(now = Date.now()) {
   const s = state.settings
   const taken = Object.values(state.items).filter((i) => ['scheduled', 'posted', 'sending', 'check'].includes(i.status) && i.dueAt).map((i) => i.dueAt)
   const last = Math.max(0, ...taken)
-  const from = Math.max(now + 20 * MIN, last ? last + (Math.min(60, gapOf(s) || 60) - 1) * MIN : 0)
+  const from = Math.max(now + 6 * MIN, last ? last + (Math.min(60, gapOf(s) || 60) - 1) * MIN : 0)
   const times = []
   const d = new Date(now)
   const todo = ROADMAP.filter((r) => !DONE.includes(state.items[r[0]]?.status))
@@ -111,6 +111,13 @@ export function plan(now = Date.now()) {
   const need = 2 + todo.findLastIndex((r) => ['ready', 'making', 'failed'].includes(state.items[r[0]]?.status))
   for (let k = 0; k <= s.daysAhead || (times.length < Math.min(need, todo.length) && k < 1000); k++) {
     for (const t of slotsOn(new Date(d.getFullYear(), d.getMonth(), d.getDate() + k))) if (t >= from) times.push(t)
+  }
+  // "Start posting from ..." outside the usual hours: go on from that moment until the usual times begin.
+  if (state.extraFrom) {
+    const a = new Date(state.extraFrom), day = (k) => slotsOn(new Date(a.getFullYear(), a.getMonth(), a.getDate() + k))
+    const gap = (gapOf(s) || 60) * MIN, usual = [...day(0), ...day(1), ...day(2)].find((t) => t >= state.extraFrom)
+    for (let t = state.extraFrom; t <= usual - gap / 2; t += gap) if (t >= from) times.push(t)
+    times.sort((x, y) => x - y)
   }
   const queue = todo.slice(0, times.length)
   return queue.map((r, i) => ({ no: r[0], at: times[i] }))
@@ -351,7 +358,7 @@ const UPLOAD = process.env.BUFFER_UPLOAD || 'https://uploads.buffer.com/uploads'
 async function gql(query, variables) {
   const r = await fetch(API, { method: 'POST', headers: { Authorization: `Bearer ${config.bufferKey}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ query, variables }) })
   if (r.status === 401) throw new Error('Buffer did not accept the API key.')
-  if (r.status === 429) throw new Error('Buffer says there were too many requests. It will be tried again later.')
+  if (r.status === 429) { publishPausedUntil = Date.now() + 60 * MIN; throw new Error('Buffer says there were too many requests. It is tried again in an hour. The free plan allows 1,000 requests in 30 days.') }
   const j = await r.json().catch(() => ({}))
   if (j.errors?.length) throw new Error('Buffer: ' + j.errors[0].message)
   if (!j.data) throw new Error(`Buffer answered ${r.status}.`)
@@ -401,13 +408,16 @@ async function publish(no, dueAt) {
   Object.assign(it, { status: 'scheduled', postId: d.createPost.post.id, error: '' }); save()
   logLine(no, `Scheduled for ${new Date(dueAt).toLocaleString()}`)
 }
-async function syncPosts() {
-  const open = Object.entries(state.items).filter(([, i]) => i.status === 'scheduled' && i.postId && i.dueAt < Date.now())
+// With all = true it also takes over times that were changed in Buffer itself.
+async function syncPosts(all = false) {
+  const open = Object.entries(state.items).filter(([, i]) => i.status === 'scheduled' && i.postId && (all || i.dueAt < Date.now() - 2 * MIN))
   if (!open.length) return
-  const d = await gql(`query($i: PostsInput!) { posts(first: 50, input: $i) { edges { node { id status externalLink error { message } } } } }`, { i: { organizationId: config.orgId, sort: [{ field: 'dueAt', direction: 'desc' }], filter: { channelIds: [config.channelId], status: ['sent', 'error'] } } })
+  const d = await gql(`query($i: PostsInput!) { posts(first: 50, input: $i) { edges { node { id status dueAt externalLink error { message } } } } }`, { i: { organizationId: config.orgId, sort: [{ field: 'dueAt', direction: 'desc' }], filter: { channelIds: [config.channelId], status: ['sent', 'error', ...(all ? ['scheduled', 'sending'] : [])] } } })
   const by = new Map(d.posts.edges.map((e) => [e.node.id, e.node]))
   for (const [no, i] of open) {
     const p = by.get(i.postId); if (!p) continue
+    if (p.dueAt) i.dueAt = Date.parse(p.dueAt)
+    if (!['sent', 'error'].includes(p.status)) continue
     if (p.status === 'sent') Object.assign(i, { status: 'posted', link: p.externalLink || '', error: '' })
     if (p.status === 'error') Object.assign(i, { status: 'check', error: 'Instagram did not accept it: ' + (p.error?.message || 'no reason given') })
     logLine(no, 'Buffer says: ' + p.status)
@@ -415,8 +425,30 @@ async function syncPosts() {
   save()
 }
 
+const MOVE = 'mutation($i: EditPostInput!) { editPost(input: $i) { ... on PostActionSuccess { post { id dueAt } } ... on MutationError { message } } }'
+// A video that comes back late (taken back, made again, no longer skipped) must not end up behind higher numbers.
+// The waiting posts share out the same times again, lowest number first.
+async function keepOrder() {
+  const wait = Object.entries(state.items).filter(([, i]) => i.status === 'scheduled' && i.postId && i.dueAt > Date.now() + 3 * MIN).sort((x, y) => x[0] - y[0])
+  // The new times are written down first, so a move that was interrupted is finished and no time gets lost.
+  const times = wait.map(([, i]) => i.moveTo || i.dueAt).sort((x, y) => x - y)
+  if (wait.every(([, i], k) => i.dueAt === times[k])) return
+  wait.forEach(([, i], k) => { i.moveTo = times[k] }); save()
+  try {
+    for (const [no, i] of wait) {
+      if (i.dueAt !== i.moveTo && i.moveTo > Date.now() + MIN) {
+        const d = await gql(MOVE, { i: { id: i.postId, mode: 'customScheduled', dueAt: new Date(i.moveTo).toISOString() } })
+        if (!d.editPost?.post) throw new Error('Buffer did not move video ' + no + ': ' + (d.editPost?.message || 'no reason given'))
+        i.dueAt = i.moveTo; logLine(no, 'Moved to ' + new Date(i.dueAt).toLocaleString() + ' to keep the order')
+      }
+      delete i.moveTo; save()
+    }
+  } catch (e) { publishPausedUntil = Math.max(publishPausedUntil, Date.now() + 10 * MIN); throw e }
+}
+
 // ---------- the two loops ----------
-let making = false, publishing = false, lastSync = 0, publishPausedUntil = 0
+let making = false, publishing = false, lastSync = 0
+var publishPausedUntil = 0
 async function tickMake() {
   if (making || !state.settings.make || Date.now() < makePausedUntil) return
   if (makePausedUntil) { makePausedUntil = 0; if (/goes on by itself|more room/.test(notice)) notice = '' } // the pause is over
@@ -432,14 +464,16 @@ async function tickPublish() {
   if (publishing || !channelReady()) return
   publishing = true
   try {
-    if (Date.now() - lastSync > 5 * MIN) { lastSync = Date.now(); await syncPosts() }
+    // Every look costs one of Buffer's monthly requests, so: once at the start, then every 2 hours.
+    if (Date.now() - lastSync > 120 * MIN) { const first = !lastSync; lastSync = Date.now(); await syncPosts(first) }
     if (!state.settings.publish || Date.now() < publishPausedUntil) return
-    const waitingInBuffer = Object.values(state.items).filter((i) => i.status === 'scheduled').length
+    await keepOrder()
+    const waitingInBuffer = Object.values(state.items).filter((i) => i.status === 'scheduled' && i.dueAt > Date.now() - 5 * MIN).length
     const p = plan()[0]
     const it = p && state.items[p.no]
     // Strictly in order: a video that is not ready holds the ones after it.
     if (it?.status === 'ready' && p.at < new Date().setHours(24 * (state.settings.daysAhead + 1), 0, 0, 0) && (!state.settings.approve || it.approved) && waitingInBuffer < (config.limit || 10) && Object.values(state.items).filter((i) => ['scheduled', 'posted', 'sending', 'check'].includes(i.status) && Math.abs(i.dueAt - p.at) < 24 * 60 * MIN).length < POST_CAP) {
-      try { await publish(p.no, p.at) } catch (e) { it.error = e.message; notice = e.message; publishPausedUntil = Date.now() + 10 * MIN; logLine(p.no, e.message); save() }
+      try { await publish(p.no, p.at) } catch (e) { it.error = e.message; notice = e.message; publishPausedUntil = Math.max(publishPausedUntil, Date.now() + 10 * MIN); logLine(p.no, e.message); save() }
     }
   } catch (e) { notice = e.message } finally { publishing = false }
 }
@@ -476,6 +510,7 @@ const view = () => {
     buffer: { key: !!config.bufferKey, channel: config.channelName || '', personal: config.channelType === 'profile', limit: config.limit || 10 }, health,
   }
 }
+const pad2 = (n) => String(n).padStart(2, '0')
 const bad = (m) => Object.assign(new Error(m), { user: true })
 const actions = {
   settings(b) {
@@ -520,13 +555,46 @@ const actions = {
       need('scheduled')
       const d = await gql('mutation($i: DeletePostInput!) { deletePost(input: $i) { __typename ... on MutationError { message } } }', { i: { id: it.postId } })
       if (d.deletePost?.message) throw bad('Buffer: ' + d.deletePost.message)
-      Object.assign(it, { status: 'ready', approved: false }); delete it.postId; delete it.dueAt
+      Object.assign(it, { status: 'ready', approved: false }); delete it.postId; delete it.dueAt; delete it.moveTo
       state.settings.publish = false; notice = 'Publishing is switched off, so this video is not sent again. Switch it on when you are done.'
     } else if (b.do === 'itsthere') { need('check'); Object.assign(it, { status: 'posted', error: '' }) }
     else if (b.do === 'notthere') { need('check'); Object.assign(it, { status: 'ready', error: '' }); delete it.postId; delete it.dueAt }
     else throw bad('Unknown action.')
   },
   dismiss() { notice = '' },
+  // Moves the posts that wait in Buffer, in order, so that the first goes out now or at the time given.
+  async startFrom(b) {
+    const s = state.settings, now = Date.now(), clock = (t) => new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })
+    if (!channelReady()) throw bad('Connect Instagram first.')
+    if (!s.publish) throw bad('Switch on Post to Instagram first.')
+    if (b.at && !/^([01]\d|2[0-3]):[0-5]\d$/.test(b.at)) throw bad('Choose a time.')
+    if (publishing) throw bad('A video is being sent to Buffer at this moment. Try again in a minute.')
+    publishing = true
+    let moved = 0
+    try {
+      await syncPosts(true); lastSync = Date.now()
+      const wait = Object.entries(state.items).filter(([, i]) => i.status === 'scheduled' && i.postId && i.dueAt > now).sort((x, y) => x[0] - y[0]) // by video number
+      const soonest = Math.ceil((now + (wait.length ? 2 : 7) * MIN) / MIN) * MIN // a new video still has to be uploaded
+      let t = soonest
+      if (b.at) { const d = new Date(now), [h, m] = b.at.split(':'); d.setHours(h, m, 0, 0); t = d.getTime(); if (t < now - 5 * MIN) t += 864e5; t = Math.max(t, soonest) }
+      const gap = (gapOf(s) || 60) * MIN
+      const out = Object.values(state.items).filter((i) => ['posted', 'check', 'sending'].includes(i.status) && i.dueAt > t - 864e5).length
+      if (out + wait.length > POST_CAP) throw bad(`${out} posts went out in the last 24 hours. With the waiting ones that is more than the ${POST_CAP} Buffer allows. Choose a later time.`)
+      for (const [no, i] of wait) {
+        delete i.moveTo
+        const at = t + moved * gap
+        if (Math.abs(at - i.dueAt) >= MIN) {
+          const d = await gql(MOVE, { i: { id: i.postId, mode: 'customScheduled', dueAt: new Date(at).toISOString() } })
+          if (!d.editPost?.post) throw new Error(d.editPost?.message || 'Buffer did not move the post.')
+          i.dueAt = at; logLine(no, 'Moved to ' + clock(at)); save()
+        }
+        moved++
+      }
+      // Posting day and night: the whole plan follows this time. With fixed hours those stay, and only the gap until then is filled.
+      if (s.windowHours >= 24) { const d = new Date(t); s.firstPost = pad2(d.getHours()) + ':' + pad2(d.getMinutes()) } else state.extraFrom = t
+      publishPausedUntil = 0; notice = ''
+    } catch (e) { throw e.user ? e : bad(`${moved ? `${moved} posts were moved, then it stopped: ` : ''}${e.message}`) } finally { publishing = false; save() }
+  },
   stop() { // stop at once; the script of the video being made is kept
     state.settings.make = false
     if (makingNo !== null) { stopNow = true; for (const p of children) if (p.making) killTree(p) }

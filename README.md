@@ -64,7 +64,8 @@ Start it with `START.bat` or `./start.sh`. The dashboard opens at http://localho
 - **The wall** shows every planned video. Click one to watch it, pick a thumbnail, change the caption, ask for a change, download it or skip it.
 - **Ask me before each post** holds every video until you approve it.
 - **Post to Instagram** sends finished videos to Buffer at your times, over up to 24 hours. Buffer posts them even when your computer is off.
-- Videos go out in number order. One that failed holds back the ones after it, so look in **Problems**.
+- **The order never changes.** Videos are made and posted by number. One that failed or waits for your approval holds back the ones after it, so look in **Problems** and **To approve**. If you take a video back from Buffer and send it again, the waiting posts move so that it goes out before the higher numbers.
+- **Start posting now** moves the posts that already wait in Buffer, so the next one goes out in a few minutes and the rest follow. With **or start at** you choose the time. Changing **First post** alone does not move posts that Buffer already has.
 
 ## How videos get to Instagram
 
@@ -103,6 +104,7 @@ If Buffer has more than one Instagram account, the app takes the first one it fi
 
 ### Limits
 
+- **Buffer's free plan allows 1,000 requests per channel in 30 days,** and each scheduled post uses at least one. About 20 posts a day can go on all month. At 50 a day it runs out in under three weeks, and posting waits.
 - Buffer allows 50 Instagram posts in 24 hours, stories included. You can set up to 100 videos a day, but this app never posts more than 50. The rest stays in stock.
 - Buffer's free plan holds 10 waiting posts. The app sends the next ones as places free up, so your computer must be on from time to time.
 
