@@ -40,7 +40,7 @@ Use AskUserQuestion when you have it. Ask in small groups of up to 4 questions, 
 
 **Group D: the plan and posting**
 1. How many videos to plan now. Suggest 30 to 60 for a start. More can be added at any time, even thousands.
-2. Videos a day (1 to 25), the time of the first post, and over how many hours. Suggest 1 to 5 a day for a new channel. Say that each video takes about 8 to 15 minutes to make and uses their Claude plan.
+2. Videos posted a day (1 to 100, Instagram gets 50 at most), the time of the first post, and over how many hours (1 to 24). Suggest 1 to 5 a day for a new channel. Say that each video takes about 8 to 15 minutes to make and uses their Claude plan.
 3. Channel name and Instagram name, if they have one.
 4. Post to Instagram through Buffer, or only make the video files so they can upload them anywhere (YouTube Shorts, TikTok, a course page).
 
@@ -127,7 +127,7 @@ Tell the person to start the studio themselves, so that it keeps running after y
 - macOS and Linux: `./start.sh` in a terminal
 
 Then:
-1. In the dashboard, switch on **Make videos**. Watch the first two or three before going on.
+1. In the dashboard, switch on **Keep making videos**. It makes one after the other until they switch it off, and uses their Claude plan while it runs. Watch the first two or three before going on.
 2. To post to Instagram: change the Instagram account to a professional one (Creator is fine), connect it at https://publish.buffer.com, make an API key at https://publish.buffer.com/settings/api with read and write access to account, posts and assets, and paste it **in the dashboard**. Never ask for the key in the chat. The README section "How videos get to Instagram" explains every step. No Buffer connector (MCP) is needed.
 3. Keep **Ask me before each post** on for the first week. Then switch on **Post to Instagram**.
 

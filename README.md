@@ -59,10 +59,11 @@ Then it writes your video plan, makes a test video and tells you how to start.
 
 Start it with `START.bat` or `./start.sh`. The dashboard opens at http://localhost:4100.
 
-- **Make videos** starts the work. A progress bar shows the step and the time left. A video takes about 8 to 15 minutes.
+- **Keep making videos** makes one video after the other, through your whole plan, until you switch it off. A progress bar shows the step and the time left. A video takes about 8 to 15 minutes.
+- **Stop after this one** and **Stop now** are next to the progress bar. After Stop now, the script that was already written is kept for the next start.
 - **The wall** shows every planned video. Click one to watch it, pick a thumbnail, change the caption, ask for a change, download it or skip it.
 - **Ask me before each post** holds every video until you approve it.
-- **Post to Instagram** sends finished videos to Buffer at your times, 1 to 25 a day. Buffer posts them even when your computer is off.
+- **Post to Instagram** sends finished videos to Buffer at your times, over up to 24 hours. Buffer posts them even when your computer is off.
 - Videos go out in number order. One that failed holds back the ones after it, so look in **Problems**.
 
 ## How videos get to Instagram
@@ -102,7 +103,7 @@ If Buffer has more than one Instagram account, the app takes the first one it fi
 
 ### Limits
 
-- Buffer allows 50 Instagram posts in 24 hours, stories included. This app stops at 25.
+- Buffer allows 50 Instagram posts in 24 hours, stories included. You can set up to 100 videos a day, but this app never posts more than 50. The rest stays in stock.
 - Buffer's free plan holds 10 waiting posts. The app sends the next ones as places free up, so your computer must be on from time to time.
 
 ### When posting does not work
@@ -133,7 +134,7 @@ If Buffer has more than one Instagram account, the app takes the first one it fi
 
 - **Check the facts.** Claude Code can be wrong. Watch every video before it goes out, above all for health, money, law or children.
 - **AI label.** Posts carry Instagram's AI label, because the voice is computer-made. Please keep it on.
-- **Usage.** Many videos a day can reach the limit of your Claude plan. The studio then waits 30 minutes and tries again.
+- **Usage.** Many videos a day can reach the limit of your Claude plan. The studio then pauses, shows when the limit resets, and goes on by itself at that time. This also uses the limit you need for other work, so switch it off when you need Claude yourself.
 - **Private by default.** Git ignores your videos, plan, history and API key. The dashboard only answers on your own computer. The key is in `data/config.json`: never share that file.
 - **What Claude Code may do.** While it makes a video, it can read and write files. It gets no terminal, no web and no connectors.
 
@@ -153,7 +154,9 @@ If Buffer has more than one Instagram account, the app takes the first one it fi
 
 It is built for one person, one channel and one computer.
 
-- **One video at a time.** About 25 a day is the practical top.
+- **One video at a time.** How many you get in a day depends on your computer and the limit of your Claude plan.
+- **Your computer must stay awake.** Set sleep to "Never" while it is plugged in. On a Mac, `./start.sh` does this for you.
+- **Disk space.** A video needs about 20 MB. Making pauses when less than 5 GB is free.
 - **Plain files, no database.** Two studios on one folder would overwrite each other. For several channels, clone the repo once per channel and give each its own `PORT`.
 - **Instagram only** for posting by itself. For other sites, use files only and upload by hand.
 

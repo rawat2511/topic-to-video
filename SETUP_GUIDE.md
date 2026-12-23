@@ -98,9 +98,9 @@ Skip this if you chose files only.
 - **Windows:** double-click `START.bat`
 - **macOS and Linux:** `./start.sh`
 
-The dashboard opens at http://localhost:4100. Keep the window open.
+The dashboard opens at http://localhost:4100. Keep the studio window open. On Windows it is minimised in the taskbar. You can close the browser.
 
-1. Switch on **Make videos**. A video takes about 8 to 15 minutes.
+1. Switch on **Keep making videos**. It makes one after the other until you switch it off or your Claude plan reaches its limit. A video takes about 8 to 15 minutes.
 2. Watch it. Pick a thumbnail, change the caption or ask for a change.
 3. Press **Approve this video**. Leave **Ask me before each post** on for the first week.
 4. Switch on **Post to Instagram**.

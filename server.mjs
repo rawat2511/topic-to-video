@@ -80,15 +80,23 @@ const logLine = (no, text) => {
 }
 
 // ---------- the plan ----------
-const MAX_PER_DAY = 25 // Instagram accepts 50 posts in 24 hours through Buffer
-// Minutes between two posts: an hour or more up to 13 a day, down to half an hour above that.
-const gapOf = (s = state.settings) => s.perDay < 2 ? 0 : Math.max(s.perDay > 13 ? 30 : 60, Math.min(120, Math.floor((s.windowHours * 60) / (s.perDay - 1))))
+const MAX_PER_DAY = 100
+const POST_CAP = 50 // Buffer lets through 50 Instagram posts in 24 hours. More would come back as errors.
+const postsOf = (s = state.settings) => Math.min(POST_CAP, Math.max(1, Math.round(s.perDay)))
+// Minutes between two posts: spread over the hours chosen, but never closer than this.
+function gapOf(s = state.settings) {
+  const n = postsOf(s); if (n < 2) return 0
+  const closest = n > 25 ? 10 : n > 13 ? 30 : 60, even = Math.floor((s.windowHours * 60) / (s.windowHours >= 24 ? n : n - 1))
+  return Math.max(closest, s.windowHours > 14 ? even : Math.min(120, even))
+}
 export function slotsOf(day, s = state.settings) {
-  const n = Math.min(MAX_PER_DAY, Math.max(1, Math.round(s.perDay)))
+  const n = postsOf(s)
   const gap = gapOf(s)
   const [h, m] = s.firstPost.split(':').map(Number)
   return Array.from({ length: n }, (_, i) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m + i * gap).getTime())
 }
+// The post times that fall on one calendar day, also those that yesterday's round left after midnight.
+const slotsOn = (d, s = state.settings) => [-1, 0].flatMap((k) => slotsOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() + k), s)).filter((t) => new Date(t).toDateString() === d.toDateString())
 const DONE = ['scheduled', 'posted', 'skipped', 'sending', 'check']
 // The k-th video that is not out yet gets the k-th free time, so the watching order never changes.
 export function plan(now = Date.now()) {
@@ -98,33 +106,38 @@ export function plan(now = Date.now()) {
   const from = Math.max(now + 20 * MIN, last ? last + (Math.min(60, gapOf(s) || 60) - 1) * MIN : 0)
   const times = []
   const d = new Date(now)
-  const endDay = s.daysAhead
-  for (let k = 0; k <= endDay; k++) {
-    for (const t of slotsOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() + k))) if (t >= from) times.push(t)
+  const todo = ROADMAP.filter((r) => !DONE.includes(state.items[r[0]]?.status))
+  // Videos are made nonstop, so finished ones can lie many days ahead. Each of them, and the next one to make, gets a day.
+  const need = 2 + todo.findLastIndex((r) => ['ready', 'making', 'failed'].includes(state.items[r[0]]?.status))
+  for (let k = 0; k <= s.daysAhead || (times.length < Math.min(need, todo.length) && k < 1000); k++) {
+    for (const t of slotsOn(new Date(d.getFullYear(), d.getMonth(), d.getDate() + k))) if (t >= from) times.push(t)
   }
-  const queue = ROADMAP.filter((r) => !DONE.includes(state.items[r[0]]?.status)).slice(0, times.length)
+  const queue = todo.slice(0, times.length)
   return queue.map((r, i) => ({ no: r[0], at: times[i] }))
 }
 
 // ---------- running programs ----------
 const PY = WIN ? at('.venv', 'Scripts', 'python.exe') : fs.existsSync(at('.venv', 'bin', 'python')) ? at('.venv', 'bin', 'python') : 'python3'
 const children = new Set()
-function run(cmd, args, { cwd = ROOT, input, timeout = 20 * MIN, shell = false, onOut } = {}) {
+let stopNow = false // set by the Stop now button until the video being made has let go
+const killTree = (p) => { if (WIN) spawn('taskkill', ['/pid', String(p.pid), '/T', '/F']); else p.kill('SIGKILL') }
+function run(cmd, args, { cwd = ROOT, input, timeout = 20 * MIN, shell = false, onOut, making = false } = {}) {
+  if (making && stopNow) return Promise.resolve({ code: 1, out: '', err: 'Stopped.' })
   return new Promise((resolve) => {
     let out = '', err = ''
     let p
     try {
       p = spawn(cmd, args, { cwd, shell, windowsHide: true, env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', ...config.env } })
     } catch (e) { return resolve({ code: 1, out, err: String(e.message) }) }
-    children.add(p)
-    const timer = setTimeout(() => { err += '\nStopped: it took too long.'; WIN ? spawn('taskkill', ['/pid', String(p.pid), '/T', '/F']) : p.kill('SIGKILL') }, timeout)
+    p.making = making; children.add(p)
+    const timer = setTimeout(() => { err += '\nStopped: it took too long.'; killTree(p) }, timeout)
     p.stdout.on('data', (d) => { out += d; onOut?.(String(d)) }); p.stderr.on('data', (d) => (err += d))
     p.on('error', (e) => { clearTimeout(timer); children.delete(p); resolve({ code: 1, out, err: err + e.message }) })
     p.on('close', (code) => { clearTimeout(timer); children.delete(p); resolve({ code, out, err }) })
     p.stdin.on('error', () => {}); p.stdin.end(input ?? '')
   })
 }
-const py = (script, ...args) => run(PY, [at('engine', 'scripts', script), ...args])
+const py = (script, ...args) => run(PY, [at('engine', 'scripts', script), ...args], { making: true })
 const tail = (r, n = 1200) => (r.err.trim() || r.out.trim()).slice(-n)
 
 // Finds a Claude Code that starts. The npm copy on Windows can be an empty placeholder, so the native one comes first.
@@ -148,8 +161,9 @@ async function claude(dir, prompt, session) {
   if (session) args.push('--resume', session)
   const c = await findClaude()
   if (!c) { checkHealth(); throw Object.assign(new Error('Claude Code: ' + CLAUDE_FIX), { fromClaude: true }) }
-  const r = await run(c.cmd, args, { cwd: dir, input: prompt, timeout: 30 * MIN, shell: c.shell })
+  const r = await run(c.cmd, args, { cwd: dir, input: prompt, timeout: 30 * MIN, shell: c.shell, making: true })
   let j; try { j = JSON.parse(r.out.trim().split('\n').pop()) } catch {}
+  if (session && /No conversation found/i.test(r.out + r.err)) return claude(dir, `You are finishing one short teaching video in this folder. Read BRIEF.md, GUIDE.md, lines.json and video.js first.\n\n${prompt}`)
   if (!j || j.is_error || r.code) {
     const e = new Error('Claude Code: ' + String(j?.result || tail(r) || 'no answer').slice(0, 500)); e.fromClaude = true; throw e
   }
@@ -216,8 +230,12 @@ async function make(no, note = '') {
   Object.assign(it, { status: 'making', error: '', startedAt: Date.now() })
   try {
     step(no, 'Preparing the folder')
+    // Cut off by the usage limit, a stop or a restart after the script was written? Go on from there and save usage.
+    const goOn = !note && it.written && ['lines.json', 'video.js', 'engine.js'].every((f) => fs.existsSync(path.join(dir, f)))
+    let r = { code: 0 }, session = it.session
+    if (!goOn) {
     if (!note) await fsp.rm(dir, { recursive: true, force: true })
-    let r = await py('new_video.py', dir)
+    r = await py('new_video.py', dir)
     if (r.code) throw new Error('Could not prepare the folder: ' + tail(r))
     await fsp.writeFile(path.join(dir, 'BRIEF.md'), brief(no, note))
     await fsp.copyFile(at('engine', 'GUIDE.md'), path.join(dir, 'GUIDE.md'))
@@ -225,7 +243,7 @@ async function make(no, note = '') {
     await fsp.copyFile(at('engine', 'examples', 'intro', 'sfx.txt'), path.join(dir, 'example_intro_sfx.txt'))
 
     step(no, 'Claude Code is writing the script and the scenes')
-    let { session } = await claude(dir, `You are making one short teaching video. Work only in this folder. You cannot run programs: the studio app runs the voice, sound and render steps after you.
+    ;({ session } = await claude(dir, `You are making one short teaching video. Work only in this folder. You cannot run programs: the studio app runs the voice, sound and render steps after you.
 Read BRIEF.md, then GUIDE.md (sections "The pattern", "Drawing", "Thumbnails"), then video.js, lines.json, sfx.txt and engine.js. example_intro_video.js is a finished video whose drawings you can reuse.
 Then write these files:
 - lines.json: the voiceover, one sentence per row, in the six parts, in order.
@@ -233,7 +251,9 @@ Then write these files:
 - sfx.txt: sounds that match what appears.
 - caption.txt: the Instagram caption with its hashtags, nothing else.
 Rules: every fact must be correct. Follow the tone, language and the Always and Never lists in BRIEF.md. Label invented numbers "example numbers" on screen. wd(part, line, word) must name a word that is really spoken in that line, in lower case. No text may overlap other text or the robot. Do not change engine.js or index.html.
-${note ? 'Files from the last version are here. Change what the owner asked for in BRIEF.md and keep the rest.' : ''}`)
+${note ? 'Files from the last version are here. Change what the owner asked for in BRIEF.md and keep the rest.' : ''}`))
+    Object.assign(it, { written: true, session }); save()
+    } else logLine(no, 'Going on with the script from before')
 
     let spoken = '', sounded = ''
     const text = (f) => fsp.readFile(path.join(dir, f), 'utf8').catch(() => '')
@@ -283,7 +303,7 @@ ${note ? 'Files from the last version are here. Change what the owner asked for 
     step(no, 'Rendering the video')
     for (let k = 0; k < 2; k++) { // a second try costs minutes, making the whole video again costs a lot more
       Object.assign(prog, { frames: 0, total: 0 })
-      r = await run(PY, [at('engine', 'scripts', 'render.py'), dir, 'video'], { onOut: (d) => {
+      r = await run(PY, [at('engine', 'scripts', 'render.py'), dir, 'video'], { making: true, onOut: (d) => {
         const t = /frames (\d+)/.exec(d); if (t) prog.total = Number(t[1])
         for (const m of d.matchAll(/drawn (\d+)/g)) prog.frames += Number(m[1])
       } })
@@ -293,21 +313,37 @@ ${note ? 'Files from the last version are here. Change what the owner asked for 
     if (r.code || !fs.existsSync(path.join(dir, 'video.mp4'))) throw new Error('Render failed: ' + tail(r))
     Object.assign(it, { status: 'ready', step: '', approved: false, attempts: 0, version: Date.now(), readyAt: Date.now(), caption: (await fsp.readFile(path.join(dir, 'caption.txt'), 'utf8')).trim() })
     for (const f of ['sp', 'voice.wav', 'mix.wav', 'raw.wav', 'v44.wav', 'l.txt']) fsp.rm(path.join(dir, f), { recursive: true, force: true }).catch(() => {})
-    learnPace()
+    learnPace(); delete it.written; delete it.session
     logLine(no, 'Ready')
   } catch (e) {
-    logLine(no, 'Problem: ' + e.message)
+    logLine(no, stopNow ? 'Stopped by you' : 'Problem: ' + e.message)
     it.step = ''
-    if (e.fromClaude) { // sign-in, usage limit or network: wait, do not blame the video
-      Object.assign(it, { status: 'waiting', error: e.message }); makePausedUntil = Date.now() + 30 * MIN
-      notice = e.message + ' Making videos is paused for 30 minutes.'
+    if (stopNow) Object.assign(it, { status: 'waiting', error: '' })
+    else if (e.fromClaude) { // sign-in, usage limit or network: wait, do not blame the video
+      Object.assign(it, { status: 'waiting', error: e.message }); makePausedUntil = resetTime(e.message) || Date.now() + 30 * MIN
+      notice = `${e.message}. Making videos goes on by itself at ${new Date(makePausedUntil).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}.`
     } else {
+      delete it.written; delete it.session
       it.attempts = (it.attempts || 0) + 1
       Object.assign(it, { status: it.attempts < 2 ? 'waiting' : 'failed', error: e.message })
     }
   }
-  makingNo = null; save()
+  makingNo = null; stopNow = false; save()
 }
+// "You've hit your 5-hour limit · resets 11:30pm" or "... resets Dec 27, 3pm": when to go on, or 0 if it does not say.
+export function resetTime(text, now = Date.now()) {
+  const m = /resets?\s+(?:at\s+)?(?:([a-z]{3})[a-z]*\s+(\d{1,2})(?:,|\s+at)?\s+(?:at\s+)?)?(\d{1,2})(?::(\d\d))?\s*([ap])m/i.exec(text)
+  if (!m) return 0
+  const d = new Date(now); d.setHours((Number(m[3]) % 12) + (/p/i.test(m[5]) ? 12 : 0), Number(m[4] || 0), 0, 0)
+  if (m[1]) {
+    const mon = 'janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(m[1].toLowerCase()) / 3; if (!Number.isInteger(mon) || mon < 0) return 0
+    d.setMonth(mon, Number(m[2])); if (d.getTime() < now - 180 * 864e5) d.setFullYear(d.getFullYear() + 1)
+  } else if (d.getTime() <= now) d.setDate(d.getDate() + 1)
+  const wait = d.getTime() - now
+  return wait > 0 && wait < (m[1] ? 8 * 864e5 : 6 * 3600e3) ? d.getTime() + MIN : 0
+}
+// One video needs about 20 MB. Leave the computer room to work.
+const freeGB = () => { try { const f = fs.statfsSync(ROOT); return (f.bavail * f.bsize) / 1e9 } catch { return Infinity } }
 
 // ---------- Buffer ----------
 const API = process.env.BUFFER_API || 'https://api.buffer.com'
@@ -338,7 +374,7 @@ const channelReady = () => !FILES_ONLY && config.bufferKey && config.channelId &
 async function publish(no, dueAt) {
   const it = item(no), dir = dirOf(no)
   // Everything before createPost can safely be repeated.
-  const c = await py('render.py', dir, 'video', '--add-cover', String(it.thumb || 1))
+  const c = await run(PY, [at('engine', 'scripts', 'render.py'), dir, 'video', '--add-cover', String(it.thumb || 1)])
   const cover = Number(/cover_ms (\d+)/.exec(c.out)?.[1])
   if (c.code || !cover) throw new Error('Could not add the cover: ' + tail(c))
   const body = await fsp.readFile(path.join(dir, 'video-post.mp4'))
@@ -383,10 +419,14 @@ async function syncPosts() {
 let making = false, publishing = false, lastSync = 0, publishPausedUntil = 0
 async function tickMake() {
   if (making || !state.settings.make || Date.now() < makePausedUntil) return
-  const next = plan().find((p) => ['waiting', undefined].includes(state.items[p.no]?.status))
-  if (!next) return
+  if (makePausedUntil) { makePausedUntil = 0; if (/goes on by itself|more room/.test(notice)) notice = '' } // the pause is over
+  // Nonstop, in watching order, until it is switched off or Claude Code reaches its limit.
+  const no = ROADMAP.find((r) => ['waiting', undefined].includes(state.items[r[0]]?.status))?.[0]
+  if (no === undefined) return
+  if (freeGB() < 5) { notice = 'Less than 5 GB is free on this disk. Making videos waits until there is more room.'; makePausedUntil = Date.now() + 30 * MIN; return }
+  const next = { no }
   making = true
-  try { await make(next.no, state.items[next.no]?.note || '') } finally { if (item(next.no).status === 'ready') delete item(next.no).note; making = false; save() }
+  try { await make(next.no, state.items[next.no]?.note || '') } finally { if (item(next.no).status === 'ready') delete item(next.no).note; making = false; save(); setTimeout(tickMake, 500) }
 }
 async function tickPublish() {
   if (publishing || !channelReady()) return
@@ -398,7 +438,7 @@ async function tickPublish() {
     const p = plan()[0]
     const it = p && state.items[p.no]
     // Strictly in order: a video that is not ready holds the ones after it.
-    if (it?.status === 'ready' && (!state.settings.approve || it.approved) && waitingInBuffer < (config.limit || 10)) {
+    if (it?.status === 'ready' && p.at < new Date().setHours(24 * (state.settings.daysAhead + 1), 0, 0, 0) && (!state.settings.approve || it.approved) && waitingInBuffer < (config.limit || 10) && Object.values(state.items).filter((i) => ['scheduled', 'posted', 'sending', 'check'].includes(i.status) && Math.abs(i.dueAt - p.at) < 24 * 60 * MIN).length < POST_CAP) {
       try { await publish(p.no, p.at) } catch (e) { it.error = e.message; notice = e.message; publishPausedUntil = Date.now() + 10 * MIN; logLine(p.no, e.message); save() }
     }
   } catch (e) { notice = e.message } finally { publishing = false }
@@ -428,11 +468,11 @@ const view = () => {
   const items = Object.entries(state.items)
   const upcoming = [...items.filter(([, i]) => ['scheduled', 'sending'].includes(i.status)).map(([n]) => card(n)), ...planned.map((p) => card(p.no, p.at))].sort((a, b) => a.at - b.at)
   return {
-    channel: { name: CHANNEL.name, filesOnly: FILES_ONLY }, needsSetup: NEEDS_SETUP, maxPerDay: MAX_PER_DAY, progress: progress(now), build: BUILD, updated: stamp() !== BUILD, settings: state.settings, now, upcoming,
+    channel: { name: CHANNEL.name, filesOnly: FILES_ONLY }, needsSetup: NEEDS_SETUP, stopping: stopNow, maxPerDay: MAX_PER_DAY, progress: progress(now), build: BUILD, updated: stamp() !== BUILD, settings: state.settings, now, upcoming,
     posted: items.filter(([, i]) => i.status === 'posted').map(([n]) => card(n)).sort((a, b) => b.at - a.at),
     problems: items.filter(([, i]) => ['failed', 'check'].includes(i.status)).map(([n]) => card(n)),
     skipped: items.filter(([, i]) => i.status === 'skipped').map(([n]) => card(n)),
-    slots: slotsOf(new Date(now)), total: ROADMAP.length - 1, making: makingNo, notice, makePausedUntil: makePausedUntil > now ? makePausedUntil : 0,
+    slots: slotsOn(new Date(now)), gap: gapOf(), lastAt: slotsOf(new Date(now)).at(-1), postCap: POST_CAP, total: ROADMAP.length - 1, making: makingNo, notice, makePausedUntil: makePausedUntil > now ? makePausedUntil : 0,
     buffer: { key: !!config.bufferKey, channel: config.channelName || '', personal: config.channelType === 'profile', limit: config.limit || 10 }, health,
   }
 }
@@ -441,7 +481,7 @@ const actions = {
   settings(b) {
     const s = state.settings, num = (v, a, z) => { const n = Number(v); if (!(n >= a && n <= z)) throw bad(`Choose a number from ${a} to ${z}.`); return Math.round(n) }
     if ('perDay' in b) s.perDay = num(b.perDay, 1, MAX_PER_DAY)
-    if ('windowHours' in b) s.windowHours = num(b.windowHours, 1, 14)
+    if ('windowHours' in b) s.windowHours = num(b.windowHours, 1, 24)
     if ('daysAhead' in b) s.daysAhead = num(b.daysAhead, 0, 3)
     if ('firstPost' in b) { if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(b.firstPost)) throw bad('Choose a time.'); s.firstPost = b.firstPost }
     for (const k of ['make', 'approve']) if (k in b) s[k] = !!b[k]
@@ -475,7 +515,7 @@ const actions = {
     else if (b.do === 'used') { need('ready'); if (!FILES_ONLY) throw bad('This studio posts by itself.'); Object.assign(it, { status: 'posted', dueAt: Date.now(), link: '' }) }
     else if (b.do === 'skip') { if (busy || ['scheduled', 'posted'].includes(it.status)) need(); it.before = fs.existsSync(path.join(dirOf(no), 'video.mp4')) ? 'ready' : 'waiting'; it.status = 'skipped' }
     else if (b.do === 'unskip') { need('skipped'); it.status = it.before || 'waiting' }
-    else if (b.do === 'remake') { need('ready', 'failed', 'check'); if (it.postId) throw bad('Take it back from Buffer first.'); Object.assign(it, { status: 'waiting', attempts: 0, error: '', note: String(b.value || '').slice(0, 2000) }); delete it.dueAt }
+    else if (b.do === 'remake') { need('ready', 'failed', 'check'); if (it.postId) throw bad('Take it back from Buffer first.'); delete it.written; delete it.session; Object.assign(it, { status: 'waiting', attempts: 0, error: '', note: String(b.value || '').slice(0, 2000) }); delete it.dueAt }
     else if (b.do === 'takeback') {
       need('scheduled')
       const d = await gql('mutation($i: DeletePostInput!) { deletePost(input: $i) { __typename ... on MutationError { message } } }', { i: { id: it.postId } })
@@ -487,6 +527,10 @@ const actions = {
     else throw bad('Unknown action.')
   },
   dismiss() { notice = '' },
+  stop() { // stop at once; the script of the video being made is kept
+    state.settings.make = false
+    if (makingNo !== null) { stopNow = true; for (const p of children) if (p.making) killTree(p) }
+  },
 }
 const TYPES = { '.html': 'text/html; charset=utf-8', '.jpg': 'image/jpeg', '.mp4': 'video/mp4', '.woff2': 'font/woff2' }
 function sendFile(req, res, file, cache) {
@@ -530,4 +574,4 @@ server.listen(PORT, '127.0.0.1', () => {
   checkHealth()
   setInterval(tickMake, 5000); setInterval(tickPublish, Number(process.env.PUBLISH_EVERY || 15000))
 })
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { for (const c of children) WIN ? spawn('taskkill', ['/pid', String(c.pid), '/T', '/F']) : c.kill('SIGKILL'); setTimeout(() => process.exit(0), 300) })
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stopNow = true; for (const c of children) killTree(c); setTimeout(() => process.exit(0), 300) })
